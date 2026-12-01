@@ -13,36 +13,46 @@ from app.services import dashboard_data as dd  # noqa: E402
 
 data, f = state.require_data()
 t = data.tables
-ui.page_header("Carbon", "Estimated CO2e emissions, Carbon Usage Effectiveness (CUE) and renewable electricity share.")
+ui.page_header("Carbon", "Estimated CO2e emissions, Carbon Usage Effectiveness (CUE) and renewable electricity share.", ui.scope_meta(f))
 daily = dd.filter_daily(t["gold_daily_facility"], f)
 if daily.empty:
     ui.empty_state()
     st.stop()
 k = dd.kpis(daily)
 avoided = (k["co2e_gross_kg"] - k["co2e_kg"]) / 1000
-ui.metric_row([
-    ("Net emissions", f"{k['co2e_kg'] / 1000:,.0f} tCO2e", "after renewable electricity"),
-    ("Location-based emissions", f"{k['co2e_gross_kg'] / 1000:,.0f} tCO2e", "all energy at grid average"),
-    ("CUE", dd.fmt_num(k["cue"], 4), "kgCO2e per IT kWh (net)"),
-    ("Renewable share", dd.fmt_num(k["renewable_share_pct"], 1) + "%", f"{avoided:,.0f} tCO2e netted off"),
-    ("Electricity cost", f"INR {k['cost_inr'] / 1e7:,.2f} crore", "illustrative tariffs")])
-st.markdown("")
+ui.kpi_row([
+    dict(label="Net emissions", value=f"{k['co2e_kg'] / 1000:,.0f}", unit="tCO2e", sub="After renewable electricity"),
+    dict(label="Location-based emissions", value=f"{k['co2e_gross_kg'] / 1000:,.0f}", unit="tCO2e", sub="All energy at the grid average"),
+    dict(label="CUE", value=dd.fmt_num(k["cue"], 4), unit="kgCO2e/kWh", sub="Net emissions per IT kWh"),
+    dict(label="Renewable share", value=dd.fmt_num(k["renewable_share_pct"], 1), unit="%", sub="Renewable ÷ total energy"),
+    dict(label="Netted off by renewables", value=f"{avoided:,.0f}", unit="tCO2e", sub="Location-based minus net (accounting, not a measured saving)"),
+    dict(label="Electricity cost", value=f"INR {k['cost_inr'] / 1e7:,.2f}", unit="crore", sub="Illustrative tariffs"),
+], per_row=3)
+
 m = dd.monthly(daily)
-st.subheader("Emissions and renewable share by month")
-st.plotly_chart(charts.emissions_trend(m))
-c1, c2 = st.columns(2)
+fac = dd.facility_summary(daily, t["dim_facilities"])
+ui.section_header("Emissions over time", "Estimated from simulated energy and illustrative emission factors.")
+ui.chart(charts.emissions_trend(m), "Emissions and renewable share by month", "Net emissions (bars) and renewable share of energy (line).", "estimated")
+c1, c2 = st.columns(2, gap="large")
 with c1:
-    st.subheader("CUE trend")
-    st.plotly_chart(charts.cue_trend(m))
+    ui.chart(charts.cue_trend(m), "CUE trend", "Net emissions per IT kWh. Lower means less carbon per unit of useful compute energy.", "estimated")
 with c2:
-    st.subheader("Emissions by city")
     city = dd.by_dimension(daily, "city")
     city["tco2e"] = city["co2e_kg"] / 1000
-    st.plotly_chart(charts.city_bars(city[["city", "tco2e"]], "tco2e", "tCO2e", charts.T.CARBON_COLOR, ",.0f"))
-st.subheader("Emission-factor assumptions")
+    ui.chart(charts.city_bars(city[["city", "tco2e"]], "tco2e", "tCO2e", charts.T.CARBON_COLOR, ",.0f"), "Emissions by city", "Regional comparison, net emissions.", "estimated")
+
+ui.section_header("Facility level", "Which facilities emit most, and how much of their energy is renewable.")
+c3, c4 = st.columns(2, gap="large")
+with c3:
+    ui.chart(charts.facility_bars(fac.assign(tco2e=fac["co2e_kg"] / 1000), "tco2e", "Net emissions, tCO2e", charts.T.CARBON_COLOR),
+             "Net emissions by facility", "Total over the selected period.", "estimated")
+with c4:
+    ui.chart(charts.renewable_by_facility_fig(fac), "Renewable share by facility", "Renewable energy as a share of total energy.", "derived")
+
+ui.section_header("Emission-factor assumptions")
 ef = t["dim_emission_factors"]
 ef = ef[ef["year"].isin(daily["year"].unique())]
 ui.show_df(ef[["geography", "year", "ef_kgco2e_per_kwh", "unit", "data_class", "verified", "source", "source_url"]])
 ui.note("Net emissions = (total energy - renewable electricity) x grid emission factor. Renewable electricity is assumed zero-emission and "
-        "life-cycle emissions are ignored. The emission factors above are illustrative and marked unverified: replace them with the latest "
-        "published CEA values before using any figure outside this demonstration.")
+        "life-cycle emissions are ignored. The emission factors above carry the classification and verification status shown in the table: "
+        "replace unverified values with the latest published CEA figures before using any number outside this demonstration.")

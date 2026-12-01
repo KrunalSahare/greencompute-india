@@ -80,7 +80,7 @@ def test_home_renders_navigation_banner_and_provenance():
         banners = " ".join(st.texts("markdown"))
         assert "SIMULATED" in banners and "not a live feed" in banners          # provenance banner on every page
         assert "gc_filters" in st.session_state and st.session_state["gc_filters"].facilities
-        assert st.count("multiselect") == 2 and st.count("date_input") == 1
+        assert st.count("multiselect") == 3 and st.count("date_input") == 1   # city, cooling system, facility
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -91,7 +91,7 @@ def test_every_page_executes_on_real_data_and_draws_charts(page):
         run_page(page)
         assert st.count("error") == 0, st.texts("error")
         assert st.count("plotly_chart") > before, f"{page} drew no charts"
-        assert st.count("title") >= 1
+        assert any("gc-title" in t for t in st.texts("markdown")), "page header missing"
 
 
 def test_pages_handle_an_empty_selection_without_crashing():

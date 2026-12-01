@@ -1,14 +1,25 @@
-"""Visual design tokens and global styling for GreenCompute India."""
+"""Design tokens and scoped styling for GreenCompute India.
 
-# A calm climate-tech palette: deep forest, mineral green, warm amber and clean paper.
-INK, MUTED, PAPER, SURFACE, LINE = "#142B29", "#60736F", "#F3F7F5", "#FFFFFF", "#DCE7E2"
-PRIMARY = "#14745E"
-IT_COLOR, COOLING_COLOR, OTHER_COLOR = "#177B87", "#D99A38", "#9AA9A5"
-WATER_COLOR, CARBON_COLOR, RENEWABLE_COLOR = "#3284A1", "#435B59", "#3B9A70"
-ALERT, WARN = "#B7473E", "#C98B2C"
-CATEGORICAL = ["#177B87", "#D99A38", "#3B9A70", "#9B79B4", "#4B91B8"]
-SEVERITY_COLORS = {"warning": "#C98B2C", "high": "#D16A35", "critical": "#A83232"}
-FONT = '"Segoe UI", "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif'
+CSS RULES (a previous broad ``[class*="st-"]`` selector broke Streamlit's Material icon font, e.g. expander arrows):
+  * never select by ``[class*=...]`` and never use the universal selector;
+  * the font is set once on ``.stApp`` and inherited (icon elements set their own font-family explicitly);
+  * custom components live under ``.gc-*`` classes; Streamlit internals are touched only through stable
+    ``data-testid`` hooks and only for colour, border and spacing - never for font-family.
+tests/test_dashboard_redesign.py enforces these rules.
+"""
+
+# ---- palette -----------------------------------------------------------------------------------------------------
+FOREST, EMERALD, MINT, SAGE = "#123B32", "#14745E", "#70BFA5", "#E5EEE8"
+PAPER, SURFACE = "#F5F7F4", "#FFFFFF"
+INK, MUTED, LINE = "#172B25", "#718078", "#DCE5DF"
+AMBER, RED = "#B98A2E", "#A94B45"
+PRIMARY, ALERT, WARN = EMERALD, RED, AMBER
+
+IT_COLOR, COOLING_COLOR, OTHER_COLOR = EMERALD, MINT, "#B3C2BA"
+WATER_COLOR, CARBON_COLOR, RENEWABLE_COLOR = "#3A8FA3", "#4A5D57", "#5BA776"
+CATEGORICAL = [EMERALD, AMBER, WATER_COLOR, "#8C7AA8", MINT]
+SEVERITY_COLORS = {"warning": AMBER, "high": "#C0703A", "critical": RED}
+FONT = 'Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif'
 
 COOLING_LABELS = {
     "air_cooled_crac": "Air-cooled CRAC", "chilled_water": "Chilled water", "evaporative": "Evaporative",
@@ -16,123 +27,119 @@ COOLING_LABELS = {
 WATER_SOURCE_LABELS = {"municipal_supply": "Municipal supply", "treated_wastewater": "Treated wastewater",
                        "tanker": "Tanker", "borewell": "Borewell"}
 
+# Notice / badge tones -> (accent, background, text)
+TONES = {
+    "info": (EMERALD, "#EDF5F0", "#1F4A3C"),
+    "synthetic": (WATER_COLOR, "#EDF4F6", "#25525E"),
+    "warning": (AMBER, "#FAF4E6", "#5F4A17"),
+    "critical": (RED, "#F9EDEC", "#6B2B27"),
+    "success": (EMERALD, "#EAF5EF", "#1F4A3C"),
+    "neutral": ("#9AA8A1", "#F1F4F2", "#4A5A53"),
+}
+
 CSS = f"""
 <style>
 :root {{
-  --gc-ink: {INK};
-  --gc-muted: {MUTED};
-  --gc-paper: {PAPER};
-  --gc-surface: {SURFACE};
-  --gc-line: {LINE};
-  --gc-primary: {PRIMARY};
-  --gc-shadow: 0 10px 28px rgba(20, 43, 41, .055);
+  --gc-forest: {FOREST}; --gc-emerald: {EMERALD}; --gc-mint: {MINT}; --gc-sage: {SAGE};
+  --gc-paper: {PAPER}; --gc-surface: {SURFACE}; --gc-ink: {INK}; --gc-muted: {MUTED}; --gc-line: {LINE};
 }}
 
-html, body, [class*="st-"], .stMarkdown {{ font-family: {FONT}; }}
-.stApp, [data-testid="stAppViewContainer"] {{ background: var(--gc-paper); color: var(--gc-ink); }}
-[data-testid="stHeader"] {{ background: rgba(243, 247, 245, .88); }}
-[data-testid="stToolbar"] {{ right: 1.25rem; }}
-.block-container {{ max-width: 1480px; padding-top: 2rem; padding-bottom: 3.8rem; }}
+/* ---- page frame --------------------------------------------------------------------------------------------- */
+.stApp {{ background: var(--gc-paper); color: var(--gc-ink); font-family: {FONT}; }}
+[data-testid="stHeader"] {{ background: rgba(245, 247, 244, .92); }}
+.block-container {{ max-width: 1440px; padding: 2.2rem 2.4rem 4rem; }}
 
-/* Navigation rail */
-[data-testid="stSidebar"] {{
-  background: linear-gradient(180deg, #102D29 0%, #173C35 55%, #1B473D 100%);
-  border-right: 1px solid rgba(255,255,255,.07);
-}}
-[data-testid="stSidebar"] > div:first-child {{ background: transparent; }}
-[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h1,
-[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h2,
-[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h3,
+/* ---- sidebar ------------------------------------------------------------------------------------------------- */
+[data-testid="stSidebar"] {{ background: var(--gc-forest); border-right: 1px solid rgba(255,255,255,.06); }}
 [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
-[data-testid="stSidebar"] label,
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{ color: #E5F0EC !important; }}
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{ color: #AFC5BC !important; }}
-[data-testid="stSidebar"] hr {{ border-color: rgba(225,241,234,.17); }}
-[data-testid="stSidebarNav"] {{ padding-top: .65rem; }}
-[data-testid="stSidebarNav"] a,
-[data-testid="stSidebar"] a[data-testid="stSidebarNavLink"] {{
-  border-radius: 11px; margin: 3px 8px; padding: .55rem .7rem;
-  color: #D8E8E1 !important; transition: background .18s ease, transform .18s ease;
+[data-testid="stSidebar"] label p,
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{ color: #CFE3DA; }}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{ color: #9FBDB1; font-size: .74rem; }}
+[data-testid="stSidebar"] hr {{ border-color: rgba(229,238,232,.14); margin: .9rem 0; }}
+[data-testid="stSidebarNav"] a {{
+  border-radius: 9px; margin: 2px 6px; padding: .5rem .75rem; color: #D5E6DE; transition: background .15s ease;
 }}
-[data-testid="stSidebarNav"] a:hover,
-[data-testid="stSidebar"] a[data-testid="stSidebarNavLink"]:hover {{
-  background: rgba(255,255,255,.10) !important; transform: translateX(2px);
-}}
-[data-testid="stSidebarNav"] a[aria-current="page"],
-[data-testid="stSidebar"] a[aria-current="page"] {{
-  background: rgba(116, 197, 158, .19) !important; color: #FFFFFF !important;
-  box-shadow: inset 3px 0 0 #78C99F;
+[data-testid="stSidebarNav"] a:hover {{ background: rgba(255,255,255,.08); }}
+[data-testid="stSidebarNav"] a[aria-current="page"] {{
+  background: rgba(112,191,165,.20); color: #FFFFFF; box-shadow: inset 3px 0 0 var(--gc-mint);
 }}
 [data-testid="stSidebar"] [data-baseweb="select"] > div,
-[data-testid="stSidebar"] [data-baseweb="input"] > div,
-[data-testid="stSidebar"] [data-baseweb="textarea"] > div {{
-  background: rgba(255,255,255,.96) !important; border: 1px solid #C9D8D1 !important; border-radius: 10px !important;
+[data-testid="stSidebar"] [data-baseweb="input"] > div {{
+  background: #F7FAF8; border: 1px solid #C9D8D0; border-radius: 9px;
 }}
-[data-testid="stSidebar"] [data-baseweb="tag"] {{ background: #D9EEE4 !important; color: #174C3C !important; border-radius: 7px !important; }}
-[data-testid="stSidebar"] [data-baseweb="tag"] span {{ color: #174C3C !important; }}
-[data-testid="stSidebar"] [data-testid="stDateInput"] input {{ color: #173A33 !important; }}
+[data-testid="stSidebar"] [data-baseweb="tag"] {{ background: {SAGE}; border-radius: 6px; }}
+[data-testid="stSidebar"] [data-baseweb="tag"] span {{ color: {FOREST}; }}
 
-/* Typography and page heading */
-h1, h2, h3 {{ color: {INK}; font-weight: 680 !important; letter-spacing: -.035em; }}
-h1 {{ font-size: clamp(2rem, 3vw, 2.65rem) !important; line-height: 1.06 !important; margin: .2rem 0 .45rem !important; }}
-h2 {{ font-size: 1.38rem !important; margin-top: 1.1rem !important; }}
-h3 {{ font-size: 1.08rem !important; }}
-p {{ line-height: 1.68; }}
-.gc-page-heading {{ margin: .2rem 0 1.5rem; }}
-.gc-eyebrow {{ display: inline-flex; align-items: center; gap: .5rem; color: {PRIMARY}; font-size: .72rem;
-  font-weight: 750; letter-spacing: .13em; text-transform: uppercase; margin-bottom: .65rem; }}
-.gc-eyebrow-dot {{ width: 8px; height: 8px; border-radius: 50%; background: #50A77B; box-shadow: 0 0 0 4px rgba(80,167,123,.13); }}
-.gc-sub {{ color: {MUTED}; font-size: 1rem; max-width: 900px; margin: .55rem 0 0; line-height: 1.55; }}
-.gc-section-kicker {{ color: {PRIMARY}; font-size: .72rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }}
-
-/* KPI cards */
-.gc-card {{
-  position: relative; overflow: hidden; background: {SURFACE}; border: 1px solid {LINE};
-  border-radius: 17px; padding: 17px 19px 16px; min-height: 112px; height: 100%;
-  box-shadow: var(--gc-shadow); transition: transform .18s ease, box-shadow .18s ease;
+/* Brand: st.navigation renders the page list at the very top of the sidebar, so the brand is attached to it here. */
+[data-testid="stSidebarNav"]::before {{
+  content: "GreenCompute India"; display: block; color: #FFFFFF; font-weight: 750; font-size: 1.1rem; letter-spacing: -.02em;
+  padding: 1.2rem .9rem .5rem; border-left: 4px solid var(--gc-mint); margin: 0 0 .6rem .6rem;
 }}
-.gc-card:before {{ content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: {PRIMARY}; opacity: .9; }}
-.gc-card:hover {{ transform: translateY(-2px); box-shadow: 0 14px 32px rgba(20,43,41,.09); }}
-.gc-card .label {{ color: {MUTED}; font-size: .76rem; font-weight: 720; letter-spacing: .065em; text-transform: uppercase; margin-bottom: 7px; }}
-.gc-card .value {{ color: {INK}; font-size: clamp(1.38rem, 2vw, 1.85rem); font-weight: 750; letter-spacing: -.035em;
-  font-variant-numeric: tabular-nums; line-height: 1.15; overflow-wrap: anywhere; }}
-.gc-card .sub {{ color: {MUTED}; font-size: .78rem; margin-top: 7px; line-height: 1.3; }}
+.gc-side-title {{ color: #9FBDB1; font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  margin: .2rem 0 .1rem; }}
+.gc-side-status {{ background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); border-radius: 10px;
+  padding: .6rem .75rem; margin-top: .4rem; }}
+.gc-side-status .row {{ display: flex; justify-content: space-between; gap: .5rem; color: #CFE3DA; font-size: .74rem; line-height: 1.7; }}
+.gc-side-status .row b {{ color: #FFFFFF; font-weight: 650; text-align: right; }}
 
-/* Content surfaces and visual feedback */
-[data-testid="stPlotlyChart"] {{ background: #FFFFFF; border: 1px solid {LINE}; border-radius: 17px; padding: 7px 8px 2px;
-  box-shadow: 0 7px 22px rgba(20,43,41,.035); }}
-[data-testid="stDataFrame"], [data-testid="stTable"] {{ background: #FFFFFF; border: 1px solid {LINE}; border-radius: 14px; overflow: hidden; }}
-[data-testid="stExpander"] {{ background: rgba(255,255,255,.78); border: 1px solid {LINE}; border-radius: 13px; }}
-[data-testid="stTabs"] [data-baseweb="tab-list"] {{ gap: .35rem; }}
-[data-testid="stTabs"] [data-baseweb="tab"] {{ border-radius: 10px 10px 0 0; padding: .55rem .9rem; }}
-[data-testid="stButton"] button, [data-testid="stDownloadButton"] button {{
-  border-radius: 10px; border: 1px solid #BBD2C7; font-weight: 650; transition: all .18s ease;
-}}
-[data-testid="stButton"] button[kind="primary"] {{ background: {PRIMARY}; border-color: {PRIMARY}; color: white; }}
-[data-testid="stButton"] button:hover, [data-testid="stDownloadButton"] button:hover {{ border-color: {PRIMARY}; color: {PRIMARY}; }}
-[data-testid="stProgressBar"] > div > div {{ background: {PRIMARY}; }}
-[data-testid="stAlert"] {{ border-radius: 13px; }}
+/* ---- typography -------------------------------------------------------------------------------------------- */
+.gc-page-head {{ margin: 0 0 1.4rem; }}
+.gc-eyebrow {{ color: var(--gc-emerald); font-size: .72rem; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }}
+.gc-title {{ color: var(--gc-ink); font-size: clamp(1.7rem, 2.6vw, 2.25rem); font-weight: 750; letter-spacing: -.03em;
+  line-height: 1.1; margin: .35rem 0 .45rem; }}
+.gc-subtitle {{ color: var(--gc-muted); font-size: .98rem; line-height: 1.55; max-width: 860px; margin: 0; }}
+.gc-meta {{ display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .9rem; }}
+.gc-section {{ margin: 2rem 0 .8rem; }}
+.gc-section-title {{ color: var(--gc-ink); font-size: 1.15rem; font-weight: 720; letter-spacing: -.02em; margin: 0; }}
+.gc-section-desc {{ color: var(--gc-muted); font-size: .88rem; line-height: 1.5; margin: .2rem 0 0; max-width: 820px; }}
+.gc-chart-head {{ margin: .2rem 0 .35rem; }}
+.gc-chart-title {{ color: var(--gc-ink); font-size: .95rem; font-weight: 700; margin: 0; }}
+.gc-chart-desc {{ color: var(--gc-muted); font-size: .8rem; margin: .1rem 0 0; line-height: 1.4; }}
 
-.gc-banner {{ border: 1px solid #F0D9AF; border-left: 4px solid {WARN}; background: #FFF8EB;
-  padding: .8rem 1rem; font-size: .84rem; color: #61491F; border-radius: 0 12px 12px 0; margin: 0 0 1.25rem; line-height: 1.55; }}
-.gc-note {{ border: 1px solid #CBE4D7; border-left: 4px solid {PRIMARY}; background: #EDF7F1;
-  padding: .8rem 1rem; font-size: .86rem; color: #214B3C; border-radius: 0 12px 12px 0; line-height: 1.55; }}
-.gc-empty {{ border: 1px dashed #B9CEC4; background: rgba(255,255,255,.65); border-radius: 16px;
-  padding: 2rem; text-align: center; color: {MUTED}; }}
-.gc-overview-panel {{ background: #FFFFFF; border: 1px solid {LINE}; border-radius: 18px; padding: 20px 22px;
-  box-shadow: var(--gc-shadow); height: 100%; }}
-.gc-panel-title {{ color: {INK}; font-size: 1.04rem; font-weight: 750; margin: .25rem 0 .55rem; }}
-.gc-panel-copy {{ color: {MUTED}; font-size: .91rem; line-height: 1.72; }}
-.gc-step-row {{ display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: 1rem; }}
-.gc-step {{ border: 1px solid #D5E5DC; background: #F2F8F4; color: #205541; border-radius: 999px;
-  padding: .34rem .7rem; font-size: .72rem; font-weight: 750; letter-spacing: .04em; }}
-.gc-step-arrow {{ color: #8AA49A; font-size: .8rem; }}
-.gc-status-line {{ display: flex; align-items: center; gap: .5rem; color: #2D7656; font-size: .78rem; font-weight: 700; }}
-.gc-status-dot {{ width: 8px; height: 8px; border-radius: 100%; background: #42A675; box-shadow: 0 0 0 4px rgba(66,166,117,.12); }}
+/* ---- chips, badges, status ------------------------------------------------------------------------------- */
+.gc-chip {{ display: inline-flex; align-items: center; gap: .4rem; background: var(--gc-surface); border: 1px solid var(--gc-line);
+  border-radius: 999px; padding: .28rem .7rem; font-size: .76rem; color: var(--gc-ink); }}
+.gc-chip .k {{ color: var(--gc-muted); }}
+.gc-dot {{ width: 7px; height: 7px; border-radius: 50%; display: inline-block; }}
+.gc-badge {{ display: inline-block; border-radius: 6px; padding: .1rem .5rem; font-size: .68rem; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; border: 1px solid transparent; vertical-align: middle; }}
+
+/* ---- KPI cards (one fixed height so rows stay aligned) --------------------------------------------------- */
+.gc-kpi {{ background: var(--gc-surface); border: 1px solid var(--gc-line); border-radius: 14px; padding: 16px 18px 14px;
+  min-height: 138px; box-sizing: border-box; display: flex; flex-direction: column; margin-bottom: .75rem; }}
+.gc-kpi-label {{ color: var(--gc-muted); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }}
+.gc-kpi-value {{ color: var(--gc-ink); font-size: clamp(1.5rem, 2.1vw, 2rem); font-weight: 750; letter-spacing: -.03em;
+  line-height: 1.15; margin-top: .4rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }}
+.gc-kpi-unit {{ color: var(--gc-muted); font-size: .85rem; font-weight: 600; letter-spacing: 0; margin-left: .3rem; }}
+.gc-kpi-sub {{ color: var(--gc-muted); font-size: .78rem; line-height: 1.35; margin-top: .35rem; }}
+.gc-kpi-delta {{ color: var(--gc-muted); font-size: .75rem; margin-top: auto; padding-top: .45rem; font-variant-numeric: tabular-nums; }}
+.gc-kpi-delta b {{ color: var(--gc-ink); font-weight: 700; }}
+
+/* ---- notices and empty states --------------------------------------------------------------------------- */
+.gc-notice {{ border: 1px solid var(--gc-line); border-left-width: 4px; border-radius: 10px; padding: .75rem 1rem;
+  font-size: .86rem; line-height: 1.55; margin: .4rem 0 1rem; }}
+.gc-notice-title {{ font-weight: 720; margin-bottom: .15rem; }}
+.gc-notice ul {{ margin: .35rem 0 0; padding-left: 1.1rem; }}
+.gc-empty {{ border: 1px dashed #B7C8BE; background: rgba(255,255,255,.6); border-radius: 14px; padding: 2.2rem 1.5rem;
+  text-align: center; color: var(--gc-muted); font-size: .92rem; }}
+.gc-empty b {{ display: block; color: var(--gc-ink); font-size: 1rem; margin-bottom: .25rem; }}
+.gc-panel {{ background: var(--gc-surface); border: 1px solid var(--gc-line); border-radius: 14px; padding: 16px 18px; }}
+.gc-insight {{ background: var(--gc-surface); border: 1px solid var(--gc-line); border-left: 4px solid var(--gc-mint);
+  border-radius: 10px; padding: .7rem 1rem; font-size: .88rem; line-height: 1.5; margin-bottom: .55rem; }}
+.gc-flow {{ display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }}
+.gc-flow span {{ background: {SAGE}; color: {FOREST}; border-radius: 999px; padding: .25rem .7rem; font-size: .72rem; font-weight: 700; letter-spacing: .05em; }}
+.gc-flow i {{ color: #8AA498; font-style: normal; }}
+
+/* ---- Streamlit containers (colour/border/spacing only) -------------------------------------------------- */
+[data-testid="stPlotlyChart"] {{ background: var(--gc-surface); border: 1px solid var(--gc-line); border-radius: 14px; padding: 8px 8px 2px; }}
+[data-testid="stDataFrame"] {{ border: 1px solid var(--gc-line); border-radius: 12px; overflow: hidden; }}
+[data-testid="stExpander"] {{ background: var(--gc-surface); border: 1px solid var(--gc-line); border-radius: 12px; }}
+[data-testid="stTabs"] [data-baseweb="tab-list"] {{ gap: .25rem; }}
+[data-testid="stAlert"] {{ border-radius: 10px; }}
 
 @media (max-width: 900px) {{
-  .block-container {{ padding-left: 1.1rem; padding-right: 1.1rem; }}
-  .gc-card {{ min-height: 100px; padding: 14px 15px; }}
+  .block-container {{ padding: 1.2rem 1rem 3rem; }}
+  .gc-kpi {{ min-height: 120px; padding: 14px; }}
 }}
 </style>
 """
