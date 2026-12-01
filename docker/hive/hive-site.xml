@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HiveServer2 with the EMBEDDED Derby metastore (lowest memory). Table definitions are external tables over Parquet
+     in HDFS, so metadata is re-created by hive/ddl/*.sql (idempotent) whenever the container is recreated. -->
+<configuration>
+  <property><name>fs.defaultFS</name><value>hdfs://namenode:8020</value></property>
+  <property>
+    <name>hive.metastore.warehouse.dir</name>
+    <value>hdfs://namenode:8020/greencompute/warehouse</value>
+</property>
+  <property><name>hive.server2.authentication</name><value>NOSASL</value></property>
+  <property><name>hive.server2.enable.doAs</name><value>false</value></property>
+  <property><name>hive.metastore.schema.verification</name><value>false</value></property>
+  <property><name>hive.execution.engine</name><value>mr</value></property>
+  <property><name>mapreduce.framework.name</name><value>local</value></property>
+  <property><name>hive.exec.mode.local.auto</name><value>true</value></property>
+  <property><name>hive.cli.print.header</name><value>true</value></property>
+</configuration>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Client-side Hadoop configuration (mounted into the Hive container; also usable for a non-Docker install). -->
+<configuration>
+  <property><name>fs.defaultFS</name><value>hdfs://namenode:8020</value></property>
+  <property><name>fs.default.name</name><value>hdfs://namenode:8020</value></property>
+</configuration>

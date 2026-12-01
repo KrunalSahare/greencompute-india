@@ -1,0 +1,43 @@
+{
+  "label": "sandbox-pandas-only",
+  "started_at_utc": "2026-11-27T09:02:24+00:00",
+  "dataset": {
+    "path": "/tmp/gc_b20",
+    "files": 7,
+    "bytes": 26529418,
+    "readings_rows": 174155
+  },
+  "environment": {
+    "platform": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "python": "3.12.3",
+    "cpu_count": 1,
+    "total_ram_gb": 3.9,
+    "pandas": "3.0.6",
+    "numpy": "2.5.4",
+    "java": "Picked up JAVA_TOOL_OPTIONS: -XX:+IgnoreUnrecognizedVMOptions -XX:-UseBASE64Intrinsics",
+    "spark_master": null,
+    "pyspark": null,
+    "pyarrow": null
+  },
+  "results": {
+    "pandas": {
+      "engine": "pandas",
+      "status": "ok",
+      "silver_rows": 173989,
+      "gold_daily_rows": 7300,
+      "gold_monthly_rows": 240,
+      "anomalies": 2433,
+      "rejects": 65,
+      "total_seconds": 1.859,
+      "stages_seconds": {
+        "load": 0.588,
+        "silver_clean": 0.71,
+        "gold_aggregate": 0.091,
+        "anomaly_detection": 0.47
+      },
+      "peak_memory_mb": 283.5
+    }
+  },
+  "note": "Single-engine run: no Pandas-vs-Spark comparison is available from this file."
+}

@@ -1,0 +1,47 @@
+# Secrets and local configuration
+.env
+.streamlit/secrets.toml
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Generated data
+data/*
+!data/synthetic/
+!data/raw/
+!data/processed/
+
+data/synthetic/*
+!data/synthetic/.gitkeep
+
+data/raw/*
+!data/raw/.gitkeep
+
+data/processed/*
+!data/processed/.gitkeep
+
+data/streaming/
+
+# Benchmark outputs
+# Commit deliberately when required
+
+# Editors and operating system
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Spark, Hadoop and Airflow artefacts
+spark-warehouse/
+metastore_db/
+derby.log
+airflow/logs/
+airflow/airflow.db
+
+# General logs
+logs/

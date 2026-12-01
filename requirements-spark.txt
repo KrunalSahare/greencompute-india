@@ -1,0 +1,3 @@
+# Local PySpark (needs a Java 11/17 runtime). Same version as the Docker cluster.
+-r requirements.txt
+pyspark==3.5.1

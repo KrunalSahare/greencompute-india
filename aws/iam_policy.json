@@ -1,0 +1,28 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListProjectBucket",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::YOUR_BUCKET",
+      "Condition": { "StringLike": { "s3:prefix": ["greencompute/*"] } }
+    },
+    {
+      "Sid": "ReadWriteProjectPrefixOnly",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::YOUR_BUCKET/greencompute/*"
+    },
+    {
+      "Sid": "AthenaAndGlueForTheGreencomputeDatabaseOnly",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults",
+        "glue:GetDatabase", "glue:GetTable", "glue:GetTables", "glue:GetPartitions", "glue:BatchCreatePartition",
+        "glue:CreateTable", "glue:UpdateTable"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

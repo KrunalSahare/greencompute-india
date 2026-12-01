@@ -1,0 +1,238 @@
+# GreenCompute India - Docker Compose with PROFILES so you never need to start everything at once.
+#
+#   core           MySQL + Streamlit dashboard                        (~1 GB RAM)
+#   bigdata        HDFS (NameNode+DataNode), Spark master+worker, Hive (~5 GB RAM)
+#   orchestration  Airflow (standalone)                               (~1.5 GB RAM)
+#   kafka          Kafka broker (KRaft, single node)                  (~0.7 GB RAM)
+#
+#   docker compose --profile core up -d --build
+#   docker compose --profile bigdata up -d --build
+#   docker compose --profile bigdata --profile orchestration up -d --build
+#
+# STATUS: written but NOT executed (no Docker in the authoring environment). Image tags are from memory -
+# see PROJECT_STATUS.md and docs/troubleshooting.md. Secrets come from .env (see .env.example); none are hardcoded.
+# MySQL passwords have NO default. They are not marked ':?' (required) here because Compose evaluates that for every
+# service even in inactive profiles; `gcctl up core` checks they are set before starting the core profile.
+name: greencompute
+
+x-bigdata-env: &bigdata-env
+  HADOOP_USER_NAME: hadoop
+  PYTHONPATH: /opt/greencompute
+  GC_BASE_URI: hdfs://namenode:8020/greencompute
+  HDFS_URI: hdfs://namenode:8020
+  WEBHDFS_URL: http://namenode:9870
+
+services:
+  # ------------------------------------------------------------------ core
+  mysql:
+    profiles: [core]
+    image: mysql:8.0
+    container_name: gc-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-greencompute_india}
+      MYSQL_USER: ${MYSQL_USER:-greencompute}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./mysql/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  app:
+    profiles: [core]
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+    container_name: gc-app
+    environment:
+      GC_DATA_DIR: /app/data
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-greencompute_india}
+      MYSQL_USER: ${MYSQL_USER:-greencompute}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-}
+    ports:
+      - "${APP_PORT:-8501}:8501"
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+    mem_limit: 512m
+
+  # ------------------------------------------------------------------ bigdata: HDFS
+  namenode:
+    profiles: [bigdata]
+    image: apache/hadoop:3.3.6
+    container_name: gc-namenode
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    env_file: [./hadoop/hadoop.env]
+    environment:
+      ENSURE_NAMENODE_DIR: /data/dfs/name/current
+      HADOOP_HEAPSIZE_MAX: 512m
+    ports:
+      - "9870:9870"   # NameNode web UI + WebHDFS
+      - "8020:8020"   # HDFS RPC
+    volumes:
+      - namenode_data:/tmp/hadoop-root/dfs/name
+      - ./data:/greencompute-data
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfsadmin -safemode get | grep -q 'Safe mode is OFF'"]
+      interval: 15s
+      timeout: 15s
+      retries: 20
+      start_period: 40s
+
+  datanode:
+    profiles: [bigdata]
+    image: apache/hadoop:3.3.6
+    container_name: gc-datanode
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    env_file: [./hadoop/hadoop.env]
+    environment:
+      HADOOP_HEAPSIZE_MAX: 512m
+    volumes:
+      - datanode_data:/data
+    depends_on:
+      namenode:
+        condition: service_healthy
+    mem_limit: 768m
+
+  # ------------------------------------------------------------------ bigdata: Spark
+  spark-master:
+    profiles: [bigdata]
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+    image: greencompute-spark:3.5.1
+    container_name: gc-spark-master
+    hostname: spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
+    environment: *bigdata-env
+    ports:
+      - "8081:8080"   # Spark master UI (8080 is left free for Airflow)
+      - "7077:7077"
+    volumes:
+      - ./:/opt/greencompute
+    depends_on:
+      namenode:
+        condition: service_healthy
+    mem_limit: 2g   # master process (~0.3 GB) + the 1 GB driver that spark-submit starts here in client mode
+
+  spark-worker:
+    profiles: [bigdata]
+    image: greencompute-spark:3.5.1
+    container_name: gc-spark-worker
+    hostname: spark-worker
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--cores", "${SPARK_WORKER_CORES:-2}", "--memory", "${SPARK_WORKER_MEMORY:-2g}"]
+    environment: *bigdata-env
+    ports:
+      - "8082:8081"   # worker UI
+    volumes:
+      - ./:/opt/greencompute
+    depends_on:
+      - spark-master
+    mem_limit: ${SPARK_WORKER_MEM_LIMIT:-3g}
+
+  # ------------------------------------------------------------------ bigdata: Hive
+  hive:
+    profiles: [bigdata]
+    image: apache/hive:4.0.0
+    container_name: gc-hive
+    hostname: hive
+    environment:
+      SERVICE_NAME: hiveserver2
+      HADOOP_USER_NAME: hadoop
+      HADOOP_HEAPSIZE: "1024"
+    ports:
+      - "10000:10000"  # HiveServer2 (JDBC/Thrift)
+      - "10002:10002"  # HiveServer2 web UI
+    volumes:
+      - ./docker/hive/hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+      - ./hadoop/configuration/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hive:/opt/greencompute/hive:ro
+    depends_on:
+      namenode:
+        condition: service_healthy
+    mem_limit: 2g
+
+  # ------------------------------------------------------------------ orchestration
+  airflow:
+    profiles: [orchestration]
+    build:
+      context: .
+      dockerfile: docker/airflow/Dockerfile
+    container_name: gc-airflow
+    hostname: airflow
+    command: standalone
+    environment:
+      <<: *bigdata-env
+      GC_PROJECT_DIR: /opt/greencompute
+      GC_DATA_DIR: /opt/greencompute/data
+      GC_SCHEDULE: ${GC_SCHEDULE:-}
+      GC_ENABLE_HIVE: ${GC_ENABLE_HIVE:-true}
+      GC_ALERT_EMAIL: ${GC_ALERT_EMAIL:-}
+      SPARK_MASTER_URL: ${SPARK_MASTER_URL:-spark://spark-master:7077}
+      HIVE_HOST: hive
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./:/opt/greencompute
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - airflow_home:/opt/airflow
+    mem_limit: 2g
+
+  # ------------------------------------------------------------------ kafka (optional)
+  kafka:
+    profiles: [kafka]
+    image: apache/kafka:3.7.0
+    container_name: gc-kafka
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports:
+      - "29092:29092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 15s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  mysql_data:
+  namenode_data:
+  datanode_data:
+  airflow_home:
+  kafka_data:

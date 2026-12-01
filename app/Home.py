@@ -1,0 +1,128 @@
+"""GreenCompute India - polished Streamlit entry point."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from app.components import state, ui  # noqa: E402
+from app.services import dashboard_data as dd  # noqa: E402
+
+st.set_page_config(page_title="GreenCompute India | Resource Intelligence", page_icon="🌿", layout="wide",
+                   initial_sidebar_state="expanded")
+ui.inject_css()
+
+
+def home() -> None:
+    data, f = state.require_data()
+    t = data.tables
+    daily = t["gold_daily_facility"]
+    lo, hi = dd.date_bounds(daily)
+    cleaning = (data.dq_report or {}).get("cleaning", {})
+
+    ui.page_header(
+        "GreenCompute India",
+        "A clear view of data-centre energy, water and carbon performance across Mumbai and Navi Mumbai.",
+    )
+
+    ui.metric_row([
+        ("Facilities in scope", f"{daily['facility_id'].nunique()}", "synthetic facility profiles"),
+        ("Analysis window", f"{lo:%b %Y} – {hi:%b %Y}", f"{daily['date'].nunique():,} facility-days"),
+        ("Hourly records retained", f"{cleaning.get('rows_out', 0):,}" if cleaning else "n/a", "after Silver validation"),
+        ("Processing engine", str(data.catalog.get("engine", "unknown")).upper(),
+         f"Gold format · {data.catalog.get('format', 'parquet')}")
+    ])
+
+    st.markdown("")
+    left, right = st.columns([1.12, .88], gap="large")
+    with left:
+        st.markdown(
+            '<div class="gc-overview-panel">'
+            '<div class="gc-section-kicker">THE PLATFORM</div>'
+            '<div class="gc-panel-title">From hourly signals to sustainability intelligence</div>'
+            '<div class="gc-panel-copy">Hourly facility readings are validated, cleaned and enriched with weather, tariff and grid-factor context. '
+            'The Gold layer turns that history into daily and monthly metrics for power usage, water intensity, carbon and anomalies. '
+            'Use the filters on the left to explore the selected facilities and date range.</div>'
+            '<div class="gc-step-row">'
+            '<span class="gc-step">RAW</span><span class="gc-step-arrow">›</span>'
+            '<span class="gc-step">BRONZE</span><span class="gc-step-arrow">›</span>'
+            '<span class="gc-step">SILVER</span><span class="gc-step-arrow">›</span>'
+            '<span class="gc-step">GOLD</span><span class="gc-step-arrow">›</span>'
+            '<span class="gc-step">INSIGHTS</span></div>'
+            '</div>', unsafe_allow_html=True
+        )
+        st.markdown("")
+        st.markdown(
+            '<div class="gc-overview-panel">'
+            '<div class="gc-section-kicker">HOW TO EXPLORE</div>'
+            '<div class="gc-panel-title">A guided tour of resource performance</div>'
+            '<div class="gc-panel-copy"><b>Regional overview</b> compares city and facility profiles. '
+            '<b>Energy</b> explores IT load, cooling overhead and PUE. <b>Water</b> tracks consumption and WUE. '
+            '<b>Carbon</b> examines estimated emissions and renewable share. <b>Anomalies</b> surfaces statistical signals. '
+            '<b>Scenario simulator</b> lets you test what-if assumptions.</div>'
+            '</div>', unsafe_allow_html=True
+        )
+
+    with right:
+        st.markdown(
+            '<div class="gc-overview-panel">'
+            '<div class="gc-section-kicker">PIPELINE HEALTH</div>'
+            '<div class="gc-panel-title">Latest available processing report</div>'
+            '<div class="gc-status-line"><span class="gc-status-dot"></span> Quality report loaded</div>'
+            '</div>', unsafe_allow_html=True
+        )
+        if cleaning:
+            checks = (data.dq_report or {}).get("quality_checks", [])
+            passed = sum(c.get("status") == "pass" for c in checks)
+            failed = sum(c.get("status") == "fail" for c in checks)
+            ui.metric_row([
+                ("Raw rows", f"{cleaning.get('rows_in', 0):,}", "read by the Silver job"),
+                ("Rejected", f"{cleaning.get('rows_rejected', 0):,}", "unusable records"),
+            ])
+            ui.metric_row([
+                ("Duplicates removed", f"{cleaning.get('duplicates_removed', 0):,}", "before aggregation"),
+                ("Quality checks", f"{passed}/{len(checks)}", f"{failed} failed"),
+            ])
+        else:
+            ui.note("No local data-quality report was found next to the Gold tables. The distributed Spark report is stored in HDFS under analytical/dq.")
+
+    st.markdown("")
+    st.markdown('<div class="gc-section-kicker">DATA TRANSPARENCY</div>', unsafe_allow_html=True)
+    st.subheader("Data provenance")
+    ui.show_df(dd.provenance_table(data))
+    with st.expander("Read the data limitations"):
+        st.markdown(
+            "- All operational readings are generated by a simulation. They demonstrate the platform; they are not evidence about any real facility.\n"
+            "- Electricity tariffs and grid emission factors are illustrative assumptions unless accompanied by a verified source.\n"
+            "- Net emissions treat renewable electricity as zero-emission and ignore life-cycle emissions.\n"
+            "- Data is a batch snapshot. Nothing on these pages is real-time.\n"
+            "- Anomaly flags are statistical signals that warrant investigation, not confirmed equipment failures."
+        )
+
+
+def main() -> None:
+    data = state.get_data()
+    if data is None:
+        st.stop()
+    st.session_state["gc_data"] = data
+    st.session_state["gc_filters"] = state.sidebar_filters(data)
+    ui.provenance_banner(data.catalog)
+    pages = [
+        st.Page(home, title="Overview", default=True),
+        st.Page("pages/regional.py", title="Regional overview"),
+        st.Page("pages/energy.py", title="Energy"),
+        st.Page("pages/water.py", title="Water"),
+        st.Page("pages/carbon.py", title="Carbon"),
+        st.Page("pages/anomalies.py", title="Anomalies"),
+        st.Page("pages/scenarios.py", title="Scenario simulator"),
+    ]
+    st.navigation(pages).run()
+
+
+main()
