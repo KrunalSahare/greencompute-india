@@ -125,6 +125,8 @@ class StreamlitStub(types.ModuleType):
         return page
 
     def navigation(self, pages, **kw):
+        if isinstance(pages, dict):  # st.navigation({"Section": [pages]}) -> flat list, section order preserved
+            pages = [pg for group in pages.values() for pg in group]
         self.nav_pages = list(pages)
         stub = self
 

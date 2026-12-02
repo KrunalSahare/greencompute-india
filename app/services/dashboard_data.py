@@ -34,6 +34,18 @@ class Filters:
     facilities: tuple
     start: date
     end: date
+    # Cooling systems chosen in the sidebar (None = not filtered). The facility list is already narrowed to these
+    # systems by the sidebar, so every table/chart filtered by ``facilities`` honours it; the field records the choice.
+    cooling_types: tuple | None = None
+
+
+@dataclass(frozen=True)
+class ProvenanceLookup:
+    """Outcome of looking for a data-provenance manifest (never fabricated; ``manifest`` is None when none is valid)."""
+    manifest: dict | None
+    path: str | None
+    searched: tuple
+    issue: str | None = None
 
 
 @dataclass
@@ -44,6 +56,7 @@ class Data:
     cooling_model: dict | None
     provenance: dict | None
     gold_dir: Path
+    provenance_lookup: ProvenanceLookup | None = None
 
 
 # ------------------------------------------------------------------------------ loading
@@ -80,12 +93,64 @@ def load_data(gold_dir: Path | None = None) -> Data:
     wx = tables["gold_daily_weather"]
     wx["date"] = pd.to_datetime(wx["reading_date"])
     catalog = _read_json(gold_dir / "_catalog.json") or {}
-    prov = None
-    data_dir = gold_dir.parent.parent  # <data_dir>/processed/gold -> <data_dir>; never the global default
-    for root in (data_dir / "raw" / str(catalog.get("run", "")), data_dir / "synthetic" / str(catalog.get("run", ""))):
-        prov = prov or _read_json(root / "data_provenance.json")
+    lookup = locate_provenance(gold_dir, catalog)
     return Data(tables, catalog, _read_json(gold_dir.parent / "dq" / "dq_report.json"),
-                _read_json(gold_dir.parent / "dq" / "cooling_model.json"), prov, gold_dir)
+                _read_json(gold_dir.parent / "dq" / "cooling_model.json"), lookup.manifest, gold_dir, lookup)
+
+
+# ------------------------------------------------------------------------------ provenance
+PROVENANCE_FILE = "data_provenance.json"
+# Classification vocabulary used by ingestion/generators/provenance.py and ingestion/connectors/base.py.
+DATA_CLASSES = ("measured", "publicly_reported", "estimated", "simulated", "sample_placeholder")
+
+
+def validate_manifest(manifest) -> str | None:
+    """Return None for a usable provenance manifest, otherwise the reason it cannot be used."""
+    if not isinstance(manifest, dict):
+        return "file is not a JSON object"
+    datasets = manifest.get("datasets")
+    if not isinstance(datasets, dict) or not datasets:
+        return "no 'datasets' section"
+    bad = [k for k, v in datasets.items() if not isinstance(v, dict) or v.get("data_source_class") not in DATA_CLASSES]
+    return f"datasets without a valid data_source_class: {', '.join(sorted(bad))}" if bad else None
+
+
+def locate_provenance(gold_dir: Path, catalog: dict) -> ProvenanceLookup:
+    """Find a real ``data_provenance.json`` for this Gold export. An export catalog is NOT a provenance manifest.
+
+    Searched, in order: a path the catalog names, next to the Gold tables, next to the processed layers, and the
+    raw/synthetic run folder named by the catalog's ``run``. A catalog without ``run`` (for example the Spark/HDFS
+    export) cannot be linked to a run folder, and no guess is made.
+    """
+    gold_dir = Path(gold_dir)
+    data_dir = gold_dir.parent.parent  # <data_dir>/processed/gold -> <data_dir>; never the global default
+    candidates: list[Path] = []
+    named = catalog.get("provenance_manifest")
+    if isinstance(named, str) and named:
+        p = Path(named)
+        candidates.append(p if p.is_absolute() else gold_dir / p)
+    candidates += [gold_dir / PROVENANCE_FILE, gold_dir.parent / PROVENANCE_FILE]
+    run = str(catalog.get("run") or "").strip()
+    if run:
+        candidates += [data_dir / "raw" / run / PROVENANCE_FILE, data_dir / "synthetic" / run / PROVENANCE_FILE]
+
+    def show(p: Path) -> str:
+        try:
+            return p.relative_to(data_dir).as_posix()
+        except ValueError:
+            return str(p)
+
+    searched, issues = [], []
+    for p in candidates:
+        searched.append(show(p))
+        if not p.exists():
+            continue
+        manifest = _read_json(p)
+        problem = validate_manifest(manifest)
+        if problem is None:
+            return ProvenanceLookup(manifest, show(p), tuple(searched), None)
+        issues.append(f"{show(p)}: {problem}")
+    return ProvenanceLookup(None, None, tuple(searched), "; ".join(issues) or None)
 
 
 # ------------------------------------------------------------------------------ filters
@@ -99,14 +164,26 @@ def default_filters(tables: dict) -> Filters:
     return Filters(tuple(sorted(daily["city"].unique())), tuple(sorted(daily["facility_id"].unique())), lo, hi)
 
 
-def facility_options(tables: dict, cities) -> list[str]:
+def facility_options(tables: dict, cities, cooling_types=None) -> list[str]:
     fac = tables["dim_facilities"]
-    return sorted(fac.loc[fac["city"].isin(cities), "facility_id"])
+    m = fac["city"].isin(cities)
+    if cooling_types is not None:
+        m &= fac["cooling_type"].isin(cooling_types)
+    return sorted(fac.loc[m, "facility_id"])
+
+
+def cooling_options(tables: dict, cities=None) -> list[str]:
+    fac = tables["dim_facilities"]
+    if cities is not None:
+        fac = fac[fac["city"].isin(cities)]
+    return sorted(fac["cooling_type"].dropna().unique())
 
 
 def filter_daily(daily: pd.DataFrame, f: Filters) -> pd.DataFrame:
     m = (daily["city"].isin(f.cities) & daily["facility_id"].isin(f.facilities)
          & (daily["date"] >= pd.Timestamp(f.start)) & (daily["date"] <= pd.Timestamp(f.end)))
+    if f.cooling_types is not None:
+        m &= daily["cooling_type"].isin(f.cooling_types)
     return daily[m]
 
 
@@ -239,6 +316,139 @@ def provenance_table(data: Data) -> pd.DataFrame:
                              for k, v in data.provenance["datasets"].items() if k != "anomaly_ground_truth"])
     return pd.DataFrame([{"dataset": "gold tables", "classification": data.catalog.get("data_classification", "unknown"),
                           "rows": None, "description": "Provenance manifest not found next to the data."}])
+
+
+CLASS_LABELS = {"simulated": "Synthetic", "estimated": "Estimated", "publicly_reported": "Public reference",
+                "measured": "Measured", "sample_placeholder": "Placeholder", "derived": "Derived metric",
+                "unknown": "Unknown provenance"}
+
+
+def class_label(cls: str | None) -> str:
+    return CLASS_LABELS.get(str(cls or "unknown").lower(), "Unknown provenance")
+
+
+def provenance_status(data: Data) -> dict:
+    """What is and is not known about where the data came from.
+
+    ``manifest_found`` is True only for a validated data_provenance.json. The export catalog contributes the
+    engine/run/time it declares, which is useful metadata but is NOT per-dataset provenance.
+    """
+    lookup = data.provenance_lookup
+    cat = data.catalog or {}
+    return {
+        "manifest_found": bool(data.provenance),
+        "manifest_path": lookup.path if lookup else None,
+        "searched": list(lookup.searched) if lookup else [],
+        "issue": lookup.issue if lookup else None,
+        "classes": ({k: v.get("data_source_class") for k, v in data.provenance["datasets"].items()
+                     if k != "anomaly_ground_truth"} if data.provenance else {}),
+        "catalog_classification": cat.get("data_classification"),
+        "engine": cat.get("engine"), "run": cat.get("run"),
+        "generator": (data.provenance or {}).get("generator"),
+        "generated_at": (data.provenance or {}).get("generated_at_utc"),
+    }
+
+
+def data_freshness(data: Data) -> tuple[str, str] | None:
+    """(value, source) describing when the Gold data was produced, or None when nothing real is available."""
+    ts = (data.catalog or {}).get("finished_at_utc")
+    if ts:
+        return str(ts)[:16].replace("T", " ") + " UTC", "pipeline report"
+    cat = Path(data.gold_dir) / "_catalog.json"
+    if cat.exists():
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp(cat.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "export file time"
+    return None
+
+
+def pipeline_funnel(data: Data) -> dict | None:
+    """Silver cleaning counts from the pipeline's own quality report, or None when no report is available.
+
+    ``unaccounted`` = rows_in - duplicates_removed - rows_rejected - rows_out; anything but 0 means the report is
+    internally inconsistent and the dashboard says so instead of presenting the numbers as reconciled.
+    """
+    c = (data.dq_report or {}).get("cleaning")
+    if not c or "rows_in" not in c or "rows_out" not in c:
+        return None
+    rows_in, out = int(c["rows_in"]), int(c["rows_out"])
+    dups, rej = int(c.get("duplicates_removed", 0)), int(c.get("rows_rejected", 0))
+    return {"rows_in": rows_in, "duplicates_removed": dups, "rows_rejected": rej, "rows_out": out,
+            "unaccounted": rows_in - dups - rej - out}
+
+
+def record_counts(data: Data, daily: pd.DataFrame | None = None) -> dict:
+    """Row-count definitions used everywhere on the dashboard (one place, so every KPI means the same thing).
+
+    * ``selection_hours``: valid hourly readings behind the current selection = sum of ``hours`` in the filtered
+      Gold daily table (``hours`` is the number of Silver rows that produced each facility-day).
+    * ``gold_hours_total``: the same sum over the WHOLE Gold table, regardless of filters.
+    * ``silver_rows_out``: rows written by the Silver job according to its quality report (None if unavailable).
+    * ``reconciled``: gold_hours_total == silver_rows_out; None when no quality report exists to compare against.
+    """
+    gold = data.tables["gold_daily_facility"]
+    out = {"gold_hours_total": int(gold["hours"].sum()),
+           "selection_hours": int(daily["hours"].sum()) if daily is not None and not daily.empty else 0,
+           "facility_days": int(len(daily)) if daily is not None else 0}
+    funnel = pipeline_funnel(data)
+    out["silver_rows_out"] = funnel["rows_out"] if funnel else None
+    out["reconciled"] = (out["gold_hours_total"] == funnel["rows_out"]) if funnel else None
+    out["difference"] = (out["gold_hours_total"] - funnel["rows_out"]) if funnel else None
+    return out
+
+
+def previous_period(daily_all: pd.DataFrame, f: Filters) -> pd.DataFrame | None:
+    """Same facilities over the equally long window immediately BEFORE the selected one, if the data covers it fully.
+
+    Returns None when the earlier window is not entirely inside the data, so no comparison is ever extrapolated.
+    """
+    span = (pd.Timestamp(f.end) - pd.Timestamp(f.start)).days + 1
+    prev_end = pd.Timestamp(f.start) - pd.Timedelta(days=1)
+    prev_start = prev_end - pd.Timedelta(days=span - 1)
+    if prev_start < daily_all["date"].min():
+        return None
+    prev = filter_daily(daily_all, Filters(f.cities, f.facilities, prev_start.date(), prev_end.date(), f.cooling_types))
+    return prev if not prev.empty else None
+
+
+def pct_change(new: float, old: float) -> float | None:
+    if new is None or old is None or new != new or old != old or old == 0:
+        return None
+    return (new - old) / abs(old) * 100.0
+
+
+def daily_series(df: pd.DataFrame) -> pd.DataFrame:
+    """Per-day roll-up of the filtered rows (ratios recomputed from sums)."""
+    return rollup(df, ["date"]).sort_values("date") if not df.empty else pd.DataFrame()
+
+
+def peak_days(df: pd.DataFrame, n: int = 5) -> pd.DataFrame:
+    """Highest-consumption days across the selected facilities (total energy summed per day)."""
+    if df.empty:
+        return pd.DataFrame()
+    d = daily_series(df).nlargest(n, "total_kwh")
+    return d[["date", "total_kwh", "it_kwh", "cooling_kwh", "pue"]]
+
+
+def peak_hours(matrix: pd.DataFrame, n: int = 5) -> pd.DataFrame:
+    """Highest weekday x hour cells of a load_heatmap() matrix."""
+    if matrix is None or matrix.empty:
+        return pd.DataFrame()
+    s = matrix.stack().rename("value").reset_index()
+    s.columns = ["weekday", "hour", "value"]
+    return s.nlargest(n, "value").reset_index(drop=True)
+
+
+def anomaly_monthly_counts(an: pd.DataFrame) -> pd.DataFrame:
+    if an.empty:
+        return pd.DataFrame(columns=["period", "severity", "events"])
+    a = an.assign(period=an["event_time"].dt.to_period("M").dt.to_timestamp())
+    return a.groupby(["period", "severity"], as_index=False).size().rename(columns={"size": "events"})
+
+
+def anomaly_by_facility(an: pd.DataFrame) -> pd.DataFrame:
+    if an.empty:
+        return pd.DataFrame(columns=["facility_id", "severity", "events"])
+    return an.groupby(["facility_id", "severity"], as_index=False).size().rename(columns={"size": "events"})
 
 
 def verified_capacity(reference_dir: Path | None = None) -> pd.DataFrame | None:
